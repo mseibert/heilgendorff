@@ -1,10 +1,19 @@
 import { Resend } from 'resend';
+import { verifyTurnstile } from '../../lib/verify-turnstile.js';
 
 export const prerender = false;
 
 const resend = new Resend(import.meta.env.RESEND_API_KEY);
 const FROM_EMAIL = import.meta.env.RESEND_FROM_EMAIL || 'Kontaktformular <kontakt@heilgendorff.de>';
 const TO_EMAIL = 'kontakt@heilgendorff.de';
+
+// Mindestzeit zwischen Laden und Absenden des Formulars — Bots senden meist sofort
+const MIN_FILL_TIME_MS = 3000;
+
+const SUCCESS_MESSAGE = 'Ihre Nachricht wurde erfolgreich übermittelt. Sie erhalten in Kürze eine Bestätigungs-E-Mail.';
+
+const json = (body, status) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
 // Rate limiting: max 5 requests per IP per 10 minutes
 const rateLimitMap = new Map();
@@ -37,23 +46,39 @@ export async function POST({ request, clientAddress }) {
 
     const formData = await request.formData();
 
-    const name = String(formData.get('name') || '').trim();
+    // Honeypot — Bots füllen versteckte Felder aus. Stiller Reject, damit sie keine Rückmeldung bekommen.
+    if (String(formData.get('website') || '').trim()) {
+      return json({ success: true, message: SUCCESS_MESSAGE }, 200);
+    }
+
+    // Zeitcheck — der Browser schickt die verstrichene Zeit, nicht die Uhrzeit:
+    // Eine falsch gehende Uhr beim Besucher würde sonst echte Anfragen verschlucken.
+    const fillTimeMs = Number(formData.get('fillTimeMs'));
+    if (!(fillTimeMs >= MIN_FILL_TIME_MS)) {
+      return json({ success: false, message: 'Das ging sehr schnell. Bitte warten Sie einen Moment und senden Sie das Formular erneut ab.' }, 400);
+    }
+
+    const name = String(formData.get('name') || '').replace(/\s+/g, ' ').trim();
     const email = String(formData.get('email') || '').trim();
     const phone = String(formData.get('phone') || '').trim();
-    const message = String(formData.get('message') || 'Keine Nachricht angegeben').trim();
-    const honeypot = String(formData.get('website') || '').trim();
+    const message = String(formData.get('message') || '').trim();
+    const referrerURL = String(formData.get('referrerURL') || 'Direkt').slice(0, 500);
 
-    // Honeypot check — bots fill hidden fields
-    if (honeypot) {
-      return new Response(JSON.stringify({ success: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    if (!name || !email || !phone || !message) {
+      return json({ success: false, message: 'Bitte füllen Sie alle Pflichtfelder aus.' }, 400);
     }
-    const referrerURL = String(formData.get('referrerURL') || 'Direkt');
+    if (email.length > 254 || !/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(email)) {
+      return json({ success: false, message: 'Bitte geben Sie eine gültige E-Mail-Adresse ein.' }, 400);
+    }
+    if (name.length > 200 || phone.length > 50 || message.length > 10000) {
+      return json({ success: false, message: 'Ihre Eingabe ist zu lang. Bitte kürzen Sie den Text.' }, 400);
+    }
 
-    const escapeHtml = (s) => String(s)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
+    // Turnstile zuletzt: Ein Token gilt nur einmal und soll nicht an einem Tippfehler verbraucht werden.
+    const turnstileToken = String(formData.get('cf-turnstile-response') || '');
+    if (!(await verifyTurnstile(turnstileToken, clientAddress))) {
+      return json({ success: false, message: 'Sicherheitsüberprüfung fehlgeschlagen. Bitte laden Sie die Seite neu und versuchen Sie es erneut.' }, 400);
+    }
 
     // E-Mail an Kanzlei senden
     const contactEmail = await resend.emails.send({
@@ -89,7 +114,7 @@ export async function POST({ request, clientAddress }) {
           <hr style="margin-top: 30px; border: none; border-top: 1px solid #ddd;">
           <p style="color: #666; font-size: 12px;">
             Eingegangen am: ${new Date().toLocaleString('de-DE', { timeZone: 'Europe/Berlin' })}<br>
-            Referrer: ${referrerURL || 'Direkt'}<br>
+            Referrer: ${escapeHtml(referrerURL)}<br>
             <em>Diese E-Mail wurde automatisch über das Kontaktformular auf heilgendorff.de generiert.</em>
           </p>
         </div>
@@ -101,7 +126,8 @@ export async function POST({ request, clientAddress }) {
       throw new Error(contactEmail.error.message);
     }
 
-    // Bestätigungs-E-Mail an Absender senden
+    // Bestätigungs-E-Mail an Absender senden — bewusst ohne Name und Nachricht:
+    // Sonst ließen sich über das Formular fremde Inhalte an beliebige Adressen verschicken.
     const confirmationEmail = await resend.emails.send({
       from: FROM_EMAIL,
       to: [email],
@@ -110,12 +136,9 @@ export async function POST({ request, clientAddress }) {
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
           <h2 style="color: #032f9a;">Vielen Dank für Ihre Nachricht!</h2>
 
-          <p>Sehr geehrte/r ${escapeHtml(name)},</p>
+          <p>Guten Tag,</p>
 
           <p>wir haben Ihre Anfrage erhalten und werden uns zeitnah bei Ihnen melden.</p>
-
-          <h3 style="color: #333; margin-top: 20px;">Ihre Nachricht:</h3>
-          <div style="background: #f5f5f5; padding: 15px; border-radius: 5px; white-space: pre-wrap;">${escapeHtml(message)}</div>
 
           <p>Mit freundlichen Grüßen<br>
           Ihr Team der Heilgendorff Steuerberatung</p>
@@ -139,7 +162,7 @@ export async function POST({ request, clientAddress }) {
 
     return new Response(JSON.stringify({
       success: true,
-      message: 'Ihre Nachricht wurde erfolgreich übermittelt. Sie erhalten in Kürze eine Bestätigungs-E-Mail.'
+      message: SUCCESS_MESSAGE
     }), {
       status: 200,
       headers: {

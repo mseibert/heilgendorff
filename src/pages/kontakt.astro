@@ -3,12 +3,36 @@ import BaseHead from '../components/BaseHead.astro';
 import Header from '../components/Header.astro';
 import Footer from '../components/Footer.astro';
 import CookieBanner from '../components/CookieBanner.astro';
+
+// Das Format des Keys prüft bereits bewerbung.astro und bricht den Build bei Fehlern ab.
+const turnstileSiteKey = import.meta.env.PUBLIC_TURNSTILE_SITE_KEY || '';
 ---
 
 <!DOCTYPE html>
 <html lang="de">
 	<head>
 		<BaseHead title="Kontakt - Steuerbüro Heilgendorff Wiesbaden" description="Kontakt zum Steuerbüro Heilgendorff in Wiesbaden. Mo–Do 9–16 Uhr, Fr 9–14 Uhr. Unter den Eichen 7, 65195 Wiesbaden. Tel: +49 611 39 132 00." />
+		<!-- Muss vor api.js stehen: Turnstile schlägt den Callback beim Rendern unter window[name] nach. -->
+		<script is:inline>
+			(function () {
+				function reportTurnstileFailure(detail) {
+					var box = document.getElementById('turnstileError');
+					if (!box || !box.hidden) return;
+					box.hidden = false;
+					console.error('Turnstile nicht verfügbar:', detail);
+				}
+				window.onTurnstileError = function (code) {
+					reportTurnstileFailure('Fehlercode ' + code);
+				};
+				// Fängt ab, dass api.js gar nicht erst lädt (Adblocker, gesperrtes Netz, CDN-Ausfall).
+				window.addEventListener('load', function () {
+					setTimeout(function () {
+						if (!window.turnstile) reportTurnstileFailure('api.js wurde nicht geladen');
+					}, 8000);
+				});
+			})();
+		</script>
+		<script is:inline src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
 	</head>
 	<body>
 		<Header />
@@ -147,10 +171,25 @@ import CookieBanner from '../components/CookieBanner.astro';
 								<textarea id="message" name="message" rows="5" required aria-required="true"></textarea>
 							</div>
 							
-							<!-- Honeypot anti-spam field (hidden from users) -->
-							<div style="display:none" aria-hidden="true">
+							<!-- Honeypot: außerhalb des Bildschirms statt display:none, das manche Bots erkennen -->
+							<div class="hp-field" aria-hidden="true">
 								<label for="website">Website lassen Sie dieses Feld leer</label>
 								<input type="text" id="website" name="website" tabindex="-1" autocomplete="off" />
+							</div>
+							
+							<!-- Cloudflare Turnstile -->
+							<div class="form-group">
+								<div
+									class="cf-turnstile"
+									data-sitekey={turnstileSiteKey}
+									data-theme="light"
+									data-language="de"
+									data-error-callback="onTurnstileError"
+								></div>
+								<p id="turnstileError" class="turnstile-error" role="alert" hidden>
+									<span data-translate="contactFormTurnstileError">Die Sicherheitsabfrage konnte nicht geladen werden, deshalb lässt sich das Formular gerade nicht absenden. Bitte laden Sie die Seite neu oder schreiben Sie uns direkt:</span>
+									<a href="mailto:kontakt@heilgendorff.de">kontakt@heilgendorff.de</a>
+								</p>
 							</div>
 							
 							<button type="submit" class="submit-btn" id="contactSubmitBtn" data-translate="contactFormSubmit">Senden</button>
@@ -459,6 +498,27 @@ import CookieBanner from '../components/CookieBanner.astro';
 			.form-group textarea:focus {
 				outline: none;
 				border-color: var(--accent);
+			}
+
+			.hp-field {
+				position: absolute;
+				left: -9999px;
+				width: 1px;
+				height: 1px;
+				overflow: hidden;
+			}
+
+			.turnstile-error {
+				margin-top: 0.5rem;
+				padding: 0.75rem 1rem;
+				border: 1px solid #dc3545;
+				border-radius: 6px;
+				background: #f8d7da;
+				color: #721c24;
+			}
+
+			.turnstile-error a {
+				color: inherit;
 			}
 
 			.submit-btn {
@@ -773,6 +833,14 @@ import CookieBanner from '../components/CookieBanner.astro';
 					}
 
 					const formData = new FormData(formEl);
+					if (!formData.get('cf-turnstile-response')) {
+						showMessage(document.documentElement.lang === 'en'
+							? 'The security check is not finished yet. Please wait a moment or confirm it, then send the form again.'
+							: 'Die Sicherheitsabfrage ist noch nicht abgeschlossen. Bitte warten Sie kurz oder bestätigen Sie sie und senden Sie das Formular dann erneut ab.', false);
+						return;
+					}
+					// Zeit seit dem Laden der Seite (für den serverseitigen Zeitcheck)
+					formData.append('fillTimeMs', String(Math.round(performance.now())));
 					const referrerURL = document.referrer || window.location.href;
 					formData.append('referrerURL', referrerURL);
 
@@ -799,6 +867,8 @@ import CookieBanner from '../components/CookieBanner.astro';
 					} finally {
 						btnEl.disabled = false;
 						btnEl.textContent = previousText;
+						// Ein Token gilt nur einmal — für den nächsten Versuch ein neues holen
+						if (window.turnstile) window.turnstile.reset();
 					}
 				});
 			});

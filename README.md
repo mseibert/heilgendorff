@@ -153,9 +153,9 @@ Damit E-Mails von `bewerbung@heilgendorff.de` gesendet werden können:
 
 **Hinweis:** Bis zur Domain-Verifizierung werden E-Mails von `onboarding@resend.dev` gesendet.
 
-## 🛡️ Spam-Schutz Bewerbungsformular einrichten
+## 🛡️ Spam-Schutz der Formulare einrichten
 
-Das Bewerbungsformular (`/bewerbung`) ist gegen Spam-Bots abgesichert durch:
+Bewerbungsformular (`/bewerbung`) und Kontaktformular (`/kontakt`) sind gegen Spam-Bots abgesichert durch:
 - **Honeypot-Feld** (unsichtbares Feld, das nur Bots ausfüllen)
 - **Zeitcheck** (Formulare, die schneller als 3 Sekunden nach dem Laden abgesendet werden, gelten als Bot)
 - **Cloudflare Turnstile** (unsichtbares/interaktives Verifizierungswidget)
@@ -191,7 +191,7 @@ Ein falscher Site Key legt das Formular still lahm: Cloudflare rendert dann gar 
 
 - Der Build bricht ab, wenn `PUBLIC_TURNSTILE_SITE_KEY` gesetzt ist, aber nicht dem in `src/lib/turnstile.js` geprüften Format entspricht. Ein *fehlender* Key bricht den Build nicht ab, damit Preview-Deployments ohne die Production-Variablen weiter bauen.
 - Lädt das Widget zur Laufzeit nicht (Key gesperrt, Domain nicht freigegeben, Adblocker), blendet das Formular einen sichtbaren Hinweis samt `mailto:`-Alternative ein.
-- Fehlt `TURNSTILE_SECRET_KEY` im Deployment, lehnt `/api/application` Einsendungen ab, statt sie ungeprüft durchzulassen. Lokal (`astro dev`) wird die Prüfung weiterhin übersprungen.
+- Fehlt `TURNSTILE_SECRET_KEY` im Deployment, lehnen `/api/application` und `/api/contact` Einsendungen ab, statt sie ungeprüft durchzulassen. Lokal (`astro dev`) wird die Prüfung weiterhin übersprungen.
 
 ## 🛠️ Technologie-Stack
 
