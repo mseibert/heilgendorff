@@ -95,10 +95,14 @@ export async function POST({ request, clientAddress }) {
     }
 
     // Zeitcheck — Formular darf nicht schneller als MIN_FILL_TIME_MS ausgefüllt worden sein
-    const formLoadedAt = Number(formData.get('formLoadedAt') || 0);
-    if (formLoadedAt && (Date.now() - formLoadedAt) < MIN_FILL_TIME_MS) {
-      // Stiller Reject wie beim Honeypot, um Bots keine Rückmeldung zu geben
-      return new Response(JSON.stringify({ success: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    // Der Browser schickt die verstrichene Zeit, nicht die Uhrzeit: Eine vorgehende Uhr
+    // beim Bewerber würde sonst echte Bewerbungen verschlucken.
+    const fillTimeMs = formData.get('fillTimeMs');
+    if (fillTimeMs !== null && !(Number(fillTimeMs) >= MIN_FILL_TIME_MS)) {
+      return new Response(JSON.stringify({
+        success: false,
+        message: 'Das ging sehr schnell. Bitte warten Sie einen Moment und senden Sie das Formular erneut ab.'
+      }), { status: 400, headers: { 'Content-Type': 'application/json' } });
     }
 
     // Turnstile-Verifizierung

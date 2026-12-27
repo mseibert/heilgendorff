@@ -205,9 +205,6 @@ if (turnstileSiteKey && !isValidSiteKey(turnstileSiteKey)) {
 								<input type="text" id="website" name="website" tabindex="-1" autocomplete="off" />
 							</div>
 
-							<!-- Timestamp for time-based bot detection (set via JS on load, checked server-side) -->
-							<input type="hidden" id="formLoadedAt" name="formLoadedAt" value="" />
-
 							<!-- Cloudflare Turnstile verification widget -->
 							<div class="form-group">
 								<div
@@ -725,12 +722,6 @@ if (turnstileSiteKey && !isValidSiteKey(turnstileSiteKey)) {
 
 		if (!form || !submitBtn || !toast || !toastMessage || !toastClose) return;
 
-		// Zeitstempel beim Laden des Formulars setzen (für serverseitigen Zeitcheck)
-		const formLoadedAtField = document.getElementById('formLoadedAt');
-		if (formLoadedAtField instanceof HTMLInputElement) {
-			formLoadedAtField.value = String(Date.now());
-		}
-
 		function showMessage(message, isSuccess) {
 			toast.classList.remove('success', 'error', 'show');
 			toast.classList.add(isSuccess ? 'success' : 'error');
@@ -823,7 +814,8 @@ if (turnstileSiteKey && !isValidSiteKey(turnstileSiteKey)) {
 				requestFormData.append('formMailSubject', formMailSubject);
 				requestFormData.append('emailBodyText', emailBodyText);
 				requestFormData.append('customerEmailBodyText', customerEmailBodyText);
-				requestFormData.append('formLoadedAt', formLoadedAtField instanceof HTMLInputElement ? formLoadedAtField.value : '');
+				// Zeit seit dem Laden der Seite (für den serverseitigen Zeitcheck)
+				requestFormData.append('fillTimeMs', String(Math.round(performance.now())));
 				requestFormData.append('cf-turnstile-response', turnstileToken);
 				
 				// CV hinzufügen
